@@ -1,4 +1,4 @@
-# ViloSub Pro — P6 Development Build
+# ViloSub Pro — P14 Standalone Playback Foundation
 
 ## What P6 contains\n- Retains the P5 Android prototype and adds a separate FastAPI backend starter under `backend/`.\n- Removes `USAGE_UNKNOWN` from playback-capture matching; capture is limited to `USAGE_MEDIA` and `USAGE_GAME`.\n- Reworks the RMS segmenter to ignore leading silence, keep a short pre-roll, and bound memory. It remains a heuristic, not production VAD.\n\n## What P5 connects
 - P2 AudioCaptureService now publishes PCM chunks through an in-process bounded-pipeline bridge.
@@ -159,3 +159,21 @@ P13 focuses on deterministic capture shutdown and final-audio delivery:
 - Activity shutdown uses `stopService()` rather than creating a new Service instance just to send a stop command.
 
 The change is source-level verified and covered by a build-contract test. It still requires Android CI and device validation; no APK is claimed as built or tested in this environment.
+
+
+## P14 — Integrated playback foundation
+
+- Added AndroidX Media3 ExoPlayer and an in-app video player for user-selected local video files.
+- Added direct media URL routing for common MP4, WebM, HLS, MP3 and M4A URLs.
+- Added browser back, forward and reload controls while keeping website playback inside the embedded WebView.
+- Enabled Android playback capture eligibility for media rendered by this app. Android capture policy, source audio usage, and device behavior still apply.
+- CI now includes the isolated `vilosub-permission-check` branch and publishes the artifact as `ViloSubPro-standalone-debug`.
+- App version is 0.14.0 (versionCode 14).
+
+## P14 known gaps — not a final release
+
+- Direct media URL playback requires a directly accessible media URL. DRM, signed/expiring URLs, cookies, and authenticated websites may require their own web player and may not be playable by ExoPlayer.
+- The embedded WebView does not yet include persistent tabs, browser history/bookmarks/download manager, or a dedicated web file chooser.
+- The translation backend is a separately deployed HTTPS service. This repository does not contain a hosted backend instance or production API credentials.
+- A release-signed APK, automated end-to-end device tests, and physical-device validation remain outstanding.
+- Do not treat this development artifact as a finished production release until all release checklist gates pass.
