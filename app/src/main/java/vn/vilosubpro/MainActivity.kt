@@ -34,6 +34,10 @@ class MainActivity : AppCompatActivity(), PipelineListener {
     private lateinit var speakCheck: CheckBox
     private lateinit var overlayCheck: CheckBox
     private lateinit var realtimeCheck: CheckBox
+    private lateinit var tabHost: FrameLayout
+    private val tabPages = linkedMapOf<String, android.view.View>()
+    private val navButtons = linkedMapOf<String, TextView>()
+    private val historyPrefs by lazy { getSharedPreferences("vilosub_browser", MODE_PRIVATE) }
 
     private val languages = listOf(
         "Tiếng Việt", "English", "Español", "Português", "Français",
@@ -82,7 +86,7 @@ class MainActivity : AppCompatActivity(), PipelineListener {
             setTextColor(0xFFFFFFFF.toInt())
         })
         page.addView(TextView(this).apply {
-            text = "HYBRID AI · REALTIME TRANSLATION · P13"
+            text = "HYBRID AI · REALTIME TRANSLATION · P14"
             textSize = 10f
             setTextColor(0xFFB9B4C8.toInt())
         })
@@ -132,7 +136,7 @@ class MainActivity : AppCompatActivity(), PipelineListener {
         stopButton.setOnClickListener { stopAll() }
 
         status = TextView(this).apply {
-            text = "P13: cần cấu hình backend STT + Translation trước khi dịch thực tế."
+            text = "Cần cấu hình backend STT + Translation trước khi dịch thực tế."
             textSize = 12f
             setTextColor(0xFFFFD79A.toInt())
             setPadding(0, 5, 0, 5)
@@ -181,13 +185,155 @@ class MainActivity : AppCompatActivity(), PipelineListener {
         forwardButton.setOnClickListener { if (webView.canGoForward()) webView.goForward() }
         reloadButton.setOnClickListener { webView.reload() }
         localVideoButton.setOnClickListener { openLocalVideoPicker() }
-        setContentView(page)
+        // Split the existing functional UI into five destinations without discarding its controls.
+        val addressPanel = page.getChildAt(2)
+        val realtimeControl = page.getChildAt(3)
+        val translationSettings = page.getChildAt(4)
+        val translationActions = page.getChildAt(5)
+        val statusPanel = page.getChildAt(6)
+        val sourcePanel = page.getChildAt(7)
+        val translatedPanel = page.getChildAt(8)
+        val playerPanel = page.getChildAt(9)
+        val browserActions = page.getChildAt(10)
+        val browserView = page.getChildAt(11)
+        page.removeAllViews()
+
+        val root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setBackgroundColor(0xFFF7F8FA.toInt()) }
+        val header = TextView(this).apply {
+            text = "▣  ViloSub                         VI"
+            textSize = 24f
+            typeface = android.graphics.Typeface.DEFAULT_BOLD
+            setTextColor(0xFF171923.toInt())
+            setPadding(20, 18, 20, 18)
+            setBackgroundColor(0xFFFFFFFF.toInt())
+        }
+        root.addView(header)
+        tabHost = FrameLayout(this)
+        root.addView(tabHost, LinearLayout.LayoutParams(-1, 0, 1f))
+
+        val discover = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(18, 16, 18, 12) }
+        discover.addView(TextView(this).apply {
+            text = "Khám phá"
+            textSize = 24f
+            typeface = android.graphics.Typeface.DEFAULT_BOLD
+            setTextColor(0xFF171923.toInt())
+        })
+        val search = EditText(this).apply {
+            hint = "Tìm video hoặc nhập từ khóa"
+            setSingleLine(true)
+            setPadding(16, 8, 16, 8)
+            setBackgroundColor(0xFFEFF1F5.toInt())
+        }
+        discover.addView(search, LinearLayout.LayoutParams(-1, 52))
+        val categories = HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false }
+        val chips = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        listOf("Tất cả", "Du lịch", "Khoa học", "Nấu ăn", "Công nghệ", "Giải trí").forEachIndexed { i, name ->
+            val chip = TextView(this).apply {
+                text = name; textSize = 14f; setPadding(16, 12, 16, 12)
+                setTextColor(if (i == 0) 0xFFFFFFFF.toInt() else 0xFF252B38.toInt())
+                setBackgroundColor(if (i == 0) 0xFF252B38.toInt() else 0xFFEDEFF3.toInt())
+            }
+            val lp = LinearLayout.LayoutParams(-2, -2); lp.marginEnd = 8; chips.addView(chip, lp)
+        }
+        categories.addView(chips); discover.addView(categories)
+        discover.addView(TextView(this).apply {
+            text = "Khám phá nội dung trực tuyến ngay trong ViloSub. Tìm kiếm sẽ mở kết quả video trong trình duyệt tích hợp.\n\nDanh sách đề xuất cá nhân hóa và thumbnail chỉ được hiển thị khi có nguồn dữ liệu thực tế; ứng dụng không tạo nội dung hoặc lượt xem giả."
+            textSize = 15f; setTextColor(0xFF555D6B.toInt()); setPadding(4, 24, 4, 18)
+        })
+        discover.addView(Button(this).apply {
+            text = "Mở YouTube trong ViloSub"; isAllCaps = false
+            setOnClickListener { webView.loadUrl("https://m.youtube.com"); showTab("Trình duyệt") }
+        })
+        search.setOnEditorActionListener { v, _, _ ->
+            val q = v.text.toString().trim()
+            if (q.isNotEmpty()) { webView.loadUrl("https://m.youtube.com/results?search_query=" + Uri.encode(q)); showTab("Trình duyệt") }
+            true
+        }
+
+        val browser = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(10, 8, 10, 8) }
+        browser.addView(addressPanel); browser.addView(browserActions)
+        browser.addView(playerPanel, LinearLayout.LayoutParams(-1, 220))
+        browser.addView(browserView, LinearLayout.LayoutParams(-1, 0, 1f))
+
+        val translate = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(14, 10, 14, 10) }
+        translate.addView(TextView(this).apply { text = "Dịch trực tiếp"; textSize = 23f; setTextColor(0xFF171923.toInt()) })
+        translate.addView(realtimeControl); translate.addView(translationSettings); translate.addView(translationActions); translate.addView(statusPanel)
+        translate.addView(TextView(this).apply { text = "Lời thoại gốc"; setTextColor(0xFF687080.toInt()) })
+        translate.addView(sourcePanel, LinearLayout.LayoutParams(-1, 0, 1f))
+        translate.addView(TextView(this).apply { text = "Bản dịch"; setTextColor(0xFF687080.toInt()) })
+        translate.addView(translatedPanel, LinearLayout.LayoutParams(-1, 0, 1f))
+
+        val library = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(18, 16, 18, 12) }
+        library.addView(TextView(this).apply { text = "Thư viện"; textSize = 23f; setTextColor(0xFF171923.toInt()) })
+        library.addView(Button(this).apply { text = "Chọn video trên thiết bị"; isAllCaps = false; setOnClickListener { openLocalVideoPicker(); showTab("Trình duyệt") } })
+        library.addView(TextView(this).apply { text = "Lịch sử truy cập"; textSize = 16f; setPadding(0, 16, 0, 8); setTextColor(0xFF252B38.toInt()) })
+        val history = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        library.addView(history)
+        fun refreshHistory() {
+            history.removeAllViews()
+            val items = historyPrefs.getStringSet("history", emptySet()).orEmpty().toList().asReversed()
+            if (items.isEmpty()) history.addView(TextView(this).apply { text = "Chưa có lịch sử duyệt web."; setTextColor(0xFF687080.toInt()) })
+            items.forEach { item ->
+                history.addView(TextView(this).apply {
+                    text = item; textSize = 13f; setPadding(4, 10, 4, 10); setTextColor(0xFF252B38.toInt())
+                    setOnClickListener { address.setText(item); openAddress(); showTab("Trình duyệt") }
+                })
+            }
+        }
+        refreshHistory()
+
+        val profile = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(18, 16, 18, 12) }
+        profile.addView(TextView(this).apply { text = "Cá nhân"; textSize = 23f; setTextColor(0xFF171923.toInt()) })
+        profile.addView(TextView(this).apply {
+            text = "ViloSub Pro · 0.14.0\n\nCài đặt dịch và phụ đề được lưu trên thiết bị. Backend dịch hiện cần máy chủ HTTPS do người dùng cấu hình; chưa có tài khoản hoặc đồng bộ đám mây."
+            textSize = 15f; setTextColor(0xFF555D6B.toInt()); setPadding(0, 12, 0, 12)
+        })
+        profile.addView(Button(this).apply { text = "Cấu hình backend dịch"; isAllCaps = false; setOnClickListener { showCloudConfigDialog(); showTab("Dịch") } })
+        profile.addView(Button(this).apply {
+            text = "Xóa lịch sử duyệt web"; isAllCaps = false
+            setOnClickListener { historyPrefs.edit().remove("history").apply(); refreshHistory() }
+        })
+
+        tabPages["Khám phá"] = discover; tabPages["Trình duyệt"] = browser
+        tabPages["Dịch"] = translate; tabPages["Thư viện"] = library; tabPages["Cá nhân"] = profile
+        tabPages.values.forEach { tabHost.addView(it, FrameLayout.LayoutParams(-1, -1)) }
+        val bottom = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setPadding(2, 6, 2, 6); setBackgroundColor(0xFFFFFFFF.toInt()) }
+        listOf("Khám phá", "Trình duyệt", "Dịch", "Thư viện", "Cá nhân").forEach { label ->
+            val item = TextView(this).apply {
+                text = label; textSize = 11f; gravity = android.view.Gravity.CENTER; setPadding(2, 12, 2, 10)
+                setOnClickListener { showTab(label) }
+            }
+            navButtons[label] = item
+            bottom.addView(item, LinearLayout.LayoutParams(0, -2, 1f))
+        }
+        root.addView(bottom)
+        setContentView(root)
+        showTab("Khám phá")
+        webView.webViewClient = object : WebViewClient() {
+            override fun onPageFinished(view: WebView?, url: String?) {
+                super.onPageFinished(view, url)
+                url?.takeIf { it.startsWith("https://") }?.let {
+                    val values = historyPrefs.getStringSet("history", emptySet()).orEmpty().toMutableSet()
+                    values.remove(it); values.add(it)
+                    historyPrefs.edit().putStringSet("history", values.toList().takeLast(50).toSet()).apply()
+                    refreshHistory()
+                }
+            }
+        }
 
         val saved = settingsStore.read()
         val index = languages.indexOf(saved.targetLanguage).coerceAtLeast(0)
         targetSpinner.setSelection(index)
         speakCheck.isChecked = saved.speakTranslatedText
         overlayCheck.isChecked = saved.showFloatingSubtitle
+    }
+
+    private fun showTab(name: String) {
+        tabPages.forEach { (key, view) -> view.visibility = if (key == name) android.view.View.VISIBLE else android.view.View.GONE }
+        navButtons.forEach { (key, view) ->
+            view.setTextColor(if (key == name) 0xFF252B38.toInt() else 0xFF747B89.toInt())
+            view.typeface = if (key == name) android.graphics.Typeface.DEFAULT_BOLD else android.graphics.Typeface.DEFAULT
+        }
     }
 
     private fun showCloudConfigDialog() {
@@ -374,7 +520,7 @@ class MainActivity : AppCompatActivity(), PipelineListener {
         if (!value.startsWith("https://") && !value.startsWith("http://")) {
             value = "https://www.google.com/search?q=" + Uri.encode(value)
         }
-        val mediaPath = Uri.parse(value).lastPathSegment.orEmpty().lowercase()
+        val history = historyPrefs.getStringSet("history", emptySet()).orEmpty().toMutableSet()\n        history.remove(value); history.add(value)\n        historyPrefs.edit().putStringSet("history", history.toList().takeLast(50).toSet()).apply()\n        val mediaPath = Uri.parse(value).lastPathSegment.orEmpty().lowercase()
         val directMedia = listOf(".mp4", ".m4v", ".webm", ".m3u8", ".mp3", ".m4a")
             .any { mediaPath.endsWith(it) }
         if (directMedia) {
