@@ -25,6 +25,7 @@ import vn.vilosubpro.overlay.SubtitleOverlayService
 
 class MainActivity : AppCompatActivity(), PipelineListener {
     private lateinit var webView: WebView
+    private lateinit var localPlayer: LocalVideoPlayer
     private lateinit var address: EditText
     private lateinit var status: TextView
     private lateinit var transcriptView: TextView
@@ -42,6 +43,7 @@ class MainActivity : AppCompatActivity(), PipelineListener {
     private val projectionRequest = 4102
     private val micRequest = 4103
     private val overlayRequest = 4104
+    private val localVideoRequest = 4105
     private val uiScope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private val settingsStore by lazy { SettingsStore(this) }
     private lateinit var speechQueue: SpeechQueue
@@ -152,6 +154,20 @@ class MainActivity : AppCompatActivity(), PipelineListener {
         page.addView(transcriptView)
         page.addView(translationView)
 
+        localPlayer = LocalVideoPlayer(this).apply { visibility = android.view.View.GONE }
+        page.addView(localPlayer, LinearLayout.LayoutParams(-1, 220))
+
+        val browserControls = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        val backButton = Button(this).apply { text = "‹"; isAllCaps = false }
+        val forwardButton = Button(this).apply { text = "›"; isAllCaps = false }
+        val reloadButton = Button(this).apply { text = "↻"; isAllCaps = false }
+        val localVideoButton = Button(this).apply { text = "Video"; isAllCaps = false }
+        browserControls.addView(backButton, LinearLayout.LayoutParams(0, -2, 1f))
+        browserControls.addView(forwardButton, LinearLayout.LayoutParams(0, -2, 1f))
+        browserControls.addView(reloadButton, LinearLayout.LayoutParams(0, -2, 1f))
+        browserControls.addView(localVideoButton, LinearLayout.LayoutParams(0, -2, 1f))
+        page.addView(browserControls)
+
         webView = WebView(this).apply {
             settings.javaScriptEnabled = true
             settings.domStorageEnabled = true
@@ -161,6 +177,10 @@ class MainActivity : AppCompatActivity(), PipelineListener {
             setBackgroundColor(0xFF000000.toInt())
         }
         page.addView(webView, LinearLayout.LayoutParams(-1, 0, 1f))
+        backButton.setOnClickListener { if (webView.canGoBack()) webView.goBack() }
+        forwardButton.setOnClickListener { if (webView.canGoForward()) webView.goForward() }
+        reloadButton.setOnClickListener { webView.reload() }
+        localVideoButton.setOnClickListener { openLocalVideoPicker() }
         setContentView(page)
 
         val saved = settingsStore.read()
@@ -354,7 +374,26 @@ class MainActivity : AppCompatActivity(), PipelineListener {
         if (!value.startsWith("https://") && !value.startsWith("http://")) {
             value = "https://www.google.com/search?q=" + Uri.encode(value)
         }
-        webView.loadUrl(value)
+        val mediaPath = Uri.parse(value).lastPathSegment.orEmpty().lowercase()
+        val directMedia = listOf(".mp4", ".m4v", ".webm", ".m3u8", ".mp3", ".m4a")
+            .any { mediaPath.endsWith(it) }
+        if (directMedia) {
+            localPlayer.visibility = android.view.View.VISIBLE
+            localPlayer.play(Uri.parse(value))
+            status.text = "Đang phát media trực tiếp trong ViloSub."
+        } else {
+            localPlayer.visibility = android.view.View.GONE
+            webView.loadUrl(value)
+        }
+    }
+
+    private fun openLocalVideoPicker() {
+        val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+            addCategory(Intent.CATEGORY_OPENABLE)
+            type = "video/*"
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION)
+        }
+        startActivityForResult(intent, localVideoRequest)
     }
 
     private fun stopAll() {
@@ -405,6 +444,17 @@ class MainActivity : AppCompatActivity(), PipelineListener {
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
         when (requestCode) {
+            localVideoRequest -> {
+                if (resultCode == Activity.RESULT_OK && data?.data != null) {
+                    val uri = data.data!!
+                    try {
+                        contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                    } catch (_: Exception) { }
+                    localPlayer.visibility = android.view.View.VISIBLE
+                    localPlayer.play(uri)
+                    status.text = "Đang phát video cục bộ trong ViloSub."
+                }
+            }
             overlayRequest -> {
                 if (Settings.canDrawOverlays(this)) requestCapturePermission()
                 else status.text = "Bạn chưa cấp quyền phụ đề nổi."
@@ -445,8 +495,20 @@ class MainActivity : AppCompatActivity(), PipelineListener {
         }
     }
 
+    override fun onBackPressed() {
+        if (localPlayer.visibility == android.view.View.VISIBLE) {
+            localPlayer.pause()
+            localPlayer.visibility = android.view.View.GONE
+        } else if (webView.canGoBack()) {
+            webView.goBack()
+        } else {
+            super.onBackPressed()
+        }
+    }
+
     override fun onDestroy() {
         stopAll()
+        localPlayer.release()
         CapturePcmBus.unsubscribeState(captureStateListener)
         speechQueue.shutdown()
         uiScope.cancel()
